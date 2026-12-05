@@ -1,0 +1,52 @@
+[
+  {
+    "id": "desk1",
+    "role": "desk",
+    "location": "bund"
+  },
+  {
+    "id": "fit1",
+    "role": "fitter",
+    "location": "bund"
+  },
+  {
+    "id": "fit2",
+    "role": "fitter",
+    "location": "bund"
+  },
+  {
+    "id": "stock1",
+    "role": "stock",
+    "location": "bund"
+  },
+  {
+    "id": "cut1",
+    "role": "cutter",
+    "location": "bund"
+  },
+  {
+    "id": "cut2",
+    "role": "cutter",
+    "location": "bund"
+  },
+  {
+    "id": "inspect1",
+    "role": "inspector",
+    "location": "bund"
+  },
+  {
+    "id": "cash1",
+    "role": "cashier",
+    "location": "bund"
+  },
+  {
+    "id": "manager1",
+    "role": "manager",
+    "location": "bund"
+  },
+  {
+    "id": "desk2",
+    "role": "desk",
+    "location": "west"
+  }
+]
