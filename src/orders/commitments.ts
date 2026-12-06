@@ -1,7 +1,8 @@
 import type {Context, Order, Piece, Quote} from '../model.js';
 import type {Ledger} from '../ledger.js';
 import {atLocation, choice, key, number, object, requireThat, role, text, time} from '../input.js';
-import {allocate, pieceCost, usablePiece} from '../stock/intervals.js';
+import {pieceCost, usablePiece} from '../stock/intervals.js';
+import {allocateAt} from '../stock/transfer.js';
 import {deriveNeeds, readProfile} from './specification.js';
 import {balance} from '../handoff/money.js';
 
@@ -63,7 +64,7 @@ export function offer(store:Ledger, ctx:Context, raw:unknown) {
     requireThat(prior.state==='offered'||prior.state==='expired','quote-state','已有不可取代的报价');
   }
   const needs=deriveNeeds(profile,pattern);
-  const pieces=allocate(store,id,quantity,needs,order.location,ctx.at,prior?.id);
+  const pieces=allocateAt(store,id,quantity,needs,order.location,ctx.at,prior?.id);
   const material=pieces.reduce((n,p)=>n+pieceCost(p),0);
   const labour=quantity*pattern.labour;
   const total=material+labour;
@@ -106,8 +107,14 @@ export function acceptOffer(store:Ledger, ctx:Context, raw:unknown) {
   requireThat(order.state==='intake' && order.quote===quote.id && quote.order===order.id &&
     quote.state==='offered' && quote.expires>ctx.at,'quote-inactive','不能确认已失效或非当前报价');
   const pieces=quotePieces(store,quote);
-  requireThat(pieces.every(p=>p.state==='held'&&usablePiece(store,p)),'quote-stock','有留料已不能使用，须重新报价');
-  for (const p of pieces) store.update('pieces',{...p,state:'reserved'});
+  // Cloth that has not arrived may still be promised: the quote names it as
+  // expected. Only the arrival receipt makes it cuttable, and until then the
+  // carrying transfer stays visible to both shops.
+  requireThat(pieces.every(p=>p.state==='expected'||(p.state==='held'&&usablePiece(store,p))),
+    'quote-stock','有留料已不能使用，须重新报价');
+  for (const p of pieces) {
+    store.update('pieces',{...p,state:p.state==='expected'?'expected':'reserved'});
+  }
   store.update('quotes',{...quote,state:'accepted',acceptedAt:ctx.at});
   return store.update('orders',{
     ...order,state:'accepted',quote:quote.id,profile:quote.profile,promisedAt:quote.deadline,updatedAt:ctx.at

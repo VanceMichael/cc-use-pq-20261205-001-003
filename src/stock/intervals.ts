@@ -61,17 +61,33 @@ export function registerRoll(store: Ledger, ctx: Context, raw: unknown) {
 export function livePieces(store: Ledger, roll: string, at: number, ignoreQuote?: string) {
   return store.list('pieces',roll).filter(piece=>{
     if (piece.quote===ignoreQuote || piece.state==='released') return false;
-    if (piece.state!=='held') return true;
+    if (piece.state!=='held' && piece.state!=='expected') return true;
     const quote=store.get('quotes',piece.quote);
     return quote.state==='offered' && quote.expires>at;
   });
+}
+
+// A piece that has not physically arrived cannot be cut. In-transit and
+// expected segments are reviewable, but a borrowed piece counts only after the
+// receiving shop signed for the segment that covers it.
+export function usablePiece(store: Ledger, piece: Piece) {
+  const roll=store.get('rolls',piece.roll);
+  if (roll.state!=='available') return false;
+  if (roll.blocks.some(x=>overlap(x.start,x.end,piece.start,piece.end))) return false;
+  if (piece.via===null) return true;
+  const transfer=store.get('transfers',piece.via);
+  const quote=store.get('quotes',piece.quote);
+  return transfer.to===quote.location && transfer.segments.some(segment=>
+    segment.state==='received' && overlap(segment.start,segment.end,piece.start,piece.end));
 }
 
 export function noteDefect(store: Ledger, ctx: Context, raw: unknown) {
   role(ctx.actor,'stock','manager');
   const d=object(raw,['roll','start','end','reason']);
   const roll=store.get('rolls',key(d.roll,'卷号'));
-  atLocation(ctx.actor,roll.location);
+  const seenAt=store.list('transfers').some(t=>t.roll===roll.id&&t.to===ctx.actor.location&&t.state!=='cancelled');
+  requireThat(ctx.actor.role==='manager'||ctx.actor.location===roll.location||seenAt,
+    'location','当前人员不属于这个门店',403);
   requireThat(roll.state!=='retired','roll-state','已退库卷不能重检');
   const found=block({start:d.start,end:d.end,reason:d.reason},roll.length);
   const impacted=livePieces(store,roll.id,ctx.at).filter(p=>p.state!=='cut' && overlap(p.start,p.end,found.start,found.end));
@@ -114,7 +130,12 @@ interface Bin {
   free:Range[];
 }
 
-function candidateFits(bins: Bin[], demand: Demand, shade: string | undefined) {
+export interface LayoutBin extends Bin {
+  arrival?: 'held' | 'expected';
+  via?: string;
+}
+
+function candidateFits(bins: LayoutBin[], demand: Demand, shade: string | undefined) {
   return bins.flatMap(bin=>{
     if (bin.roll.clothClass!==demand.item.clothClass || (shade && bin.roll.shade!==shade)) return [];
     return bin.free.filter(v=>v.end-v.start>=demand.item.length).map(range=>({bin,range}));
@@ -123,12 +144,15 @@ function candidateFits(bins: Bin[], demand: Demand, shade: string | undefined) {
       a.bin.roll.id.localeCompare(b.bin.roll.id) || a.range.start-b.range.start);
 }
 
-export function allocate(store: Ledger, quote: string, quantity: number, needs: Need[], location: string,
-                         at: number, priorQuote?: string) {
-  const bins=store.list('rolls',location).filter(r=>r.state==='available').map(roll=>({
-    roll,
-    free:freeRanges(roll.length,[...roll.blocks,...livePieces(store,roll.id,at,priorQuote)])
-  }));
+// Segments promised to another shop cannot be spent twice: until the receiving
+// shop refuses them they stay excluded from the sending shop's layout. Removing
+// a request or refusing a segment returns the cloth to the sending shop.
+export function transferReservations(store: Ledger, roll: string, except?: string) {
+  return store.list('transfers').filter(t=>t.roll===roll&&t.state!=='cancelled'&&t.id!==except)
+    .flatMap(t=>t.segments.filter(s=>s.state!=='refused').map(s=>({start:s.start,end:s.end})));
+}
+
+export function layout(bins: LayoutBin[], quote: string, quantity: number, needs: Need[]) {
   const demands: Demand[]=Array.from({length:quantity},(_,n)=>needs.map(item=>({garment:n+1,item}))).flat();
   demands.sort((a,b)=>b.item.length-a.item.length || a.garment-b.garment || a.item.part.localeCompare(b.item.part));
   const shading=new Map<string,string>();
@@ -156,7 +180,8 @@ export function allocate(store: Ledger, quote: string, quantity: number, needs: 
         start:range.start,
         end,
         unitPrice:bin.roll.unitPrice,
-        state:'held',
+        state:bin.arrival??'held',
+        via:bin.via??null,
         cutAt:null
       });
       if (place(index+1)) return true;
@@ -170,32 +195,6 @@ export function allocate(store: Ledger, quote: string, quantity: number, needs: 
   return picked;
 }
 
-export function usablePiece(store: Ledger, piece: Piece) {
-  const roll=store.get('rolls',piece.roll);
-  return roll.state==='available' && !roll.blocks.some(x=>overlap(x.start,x.end,piece.start,piece.end));
-}
-
 export function pieceCost(piece: Piece) {
   return Math.ceil((piece.end-piece.start)*piece.unitPrice/1000);
-}
-
-export function stockView(store: Ledger, location: string, at: number) {
-  return store.list('rolls',location).map(roll=>{
-    const occupied=livePieces(store,roll.id,at);
-    const defects=normalize(roll.blocks);
-    const free=freeRanges(roll.length,[...occupied,...defects]);
-    const usable=roll.state==='available' ? free : [];
-    return {
-      id:roll.id,
-      clothClass:roll.clothClass,
-      shade:roll.shade,
-      state:roll.state,
-      checkedAt:roll.checkedAt,
-      physicalFree:free.reduce((n,v)=>n+v.end-v.start,0),
-      usable:usable.reduce((n,v)=>n+v.end-v.start,0),
-      largest:Math.max(0,...usable.map(x=>x.end-x.start)),
-      defects,
-      reservations:occupied.map(p=>({start:p.start,end:p.end,state:p.state,quote:p.quote}))
-    };
-  });
 }

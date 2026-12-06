@@ -12,7 +12,7 @@ import {requireThat} from '../input.js';
 export function quoteView(store:Ledger, order:Order, at:number) {
   return store.list('quotes',order.id).sort((a,b)=>a.offeredAt-b.offeredAt||a.id.localeCompare(b.id)).map(quote=>{
     const pieces=quotePieces(store,quote);
-    const unavailable=pieces.filter(p=>p.state!=='cut'&&!usablePiece(store,p));
+    const unavailable=pieces.filter(p=>p.state!=='cut'&&p.state!=='expected'&&!usablePiece(store,p));
     return {
       id:quote.id,
       active:order.quote===quote.id,
@@ -31,7 +31,7 @@ export function quoteView(store:Ledger, order:Order, at:number) {
       currency:quote.currency,
       pieces:pieces.map(p=>({
         id:p.id,roll:p.roll,part:p.part,garment:p.garment,start:p.start,end:p.end,
-        state:p.state,cost:pieceCost(p)
+        state:p.state,via:p.via,cost:pieceCost(p)
       })),
       unavailable:unavailable.map(p=>p.id)
     };
@@ -50,6 +50,7 @@ function garmentProgress(store:Ledger, order:Order, quote:Quote, garment:number)
     plannedPieces:pieces.length,
     cutPieces:cut,
     canCut:cut===0 && pending(store,order.id,garment,'cut').length===0 && pieces.every(p=>p.state==='reserved'&&usablePiece(store,p)),
+    awaitingArrival:pieces.filter(p=>p.state==='expected').map(p=>p.id),
     tickets:tickets.map(t=>({id:t.id,assigned:t.assigned,phase:t.phase,state:t.state,parts:t.changes,previous:t.previous})),
     fittings:fittings.map(f=>({id:f.id,slot:f.slot,result:f.outcome,round:f.round,at:f.at})),
     additionalFittings:Math.max(fittings.at(-1)?.outcome==='pass'?0:1,pattern.fittings-fittings.length),

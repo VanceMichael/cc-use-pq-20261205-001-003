@@ -87,8 +87,35 @@ export interface Piece {
   start: number;
   end: number;
   unitPrice: number;
-  state: 'held' | 'reserved' | 'cut' | 'released';
+  state: 'expected' | 'held' | 'reserved' | 'cut' | 'released';
+  via: string | null;
   cutAt: number | null;
+}
+
+export type TransferSegmentState = 'locked' | 'in-transit' | 'received' | 'refused';
+
+export interface TransferSegment {
+  start: number;
+  end: number;
+  state: TransferSegmentState;
+  receivedAt: number | null;
+  reason: string | null;
+  evidence: string | null;
+}
+
+export interface Transfer {
+  id: string;
+  roll: string;
+  from: string;
+  to: string;
+  segments: TransferSegment[];
+  state: 'requested' | 'in-transit' | 'partial' | 'received' | 'cancelled';
+  expectedAt: number;
+  requestedAt: number;
+  dispatchedAt: number | null;
+  receivedAt: number | null;
+  note: string | null;
+  by: string;
 }
 
 export interface Quote {
@@ -255,6 +282,7 @@ export interface Tables {
   patterns: Pattern;
   rolls: Roll;
   pieces: Piece;
+  transfers: Transfer;
   quotes: Quote;
   orders: Order;
   bays: Bay;

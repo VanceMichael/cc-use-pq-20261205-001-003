@@ -4,7 +4,7 @@ import {atLocation, choice, Fault, key, list, number, object, requireThat, role,
 import {Ledger, readCommand} from '../ledger.js';
 import {acceptOffer, cancelOrder, expireQuotes, offer, openOrder} from '../orders/commitments.js';
 import {patternHistory, profileHistory, registerPattern, retirePattern, saveMeasurement} from '../orders/specification.js';
-import {noteDefect, registerRoll, retireRoll, setRollHold, stockView} from '../stock/intervals.js';
+import {noteDefect, registerRoll, retireRoll, setRollHold} from '../stock/intervals.js';
 import {utilisation} from '../calendar/workload.js';
 import {book, checkIn, closeSlot, registerBay, shift, slots, suspendBay} from '../calendar/booking.js';
 import {cut, finishTicket, reassignTicket, startTicket} from '../workroom/cutting.js';
@@ -13,6 +13,7 @@ import {collectMoney, refundMoney} from '../handoff/money.js';
 import {collectionView, openBalance, releaseOrder} from '../handoff/collection.js';
 import {enterIntervention, closeIntervention, interventionDesk} from '../workroom/interventions.js';
 import {batchClothAssessment, clothExposure} from '../stock/provenance.js';
+import {cancelTransfer, dispatchTransfer, receiveTransfer, requestTransfer, stockView, transfersView} from '../stock/transfer.js';
 import {customerView, dueDesk, productionView, quoteView, turnover, workroomLoad} from '../handoff/reports.js';
 
 export function directory(raw:unknown): Map<string,Actor> {
@@ -64,6 +65,24 @@ export class Workbench {
       case 'roll-retire': {
         const r=retireRoll(db,ctx,raw);
         return {subject:r.roll.id,result:r,audit:{reason:r.reason}};
+      }
+      case 'transfer-request': {
+        const r=requestTransfer(db,ctx,raw);
+        return {subject:r.transfer.id,result:r,audit:{roll:r.transfer.roll,from:r.transfer.from,
+          to:r.transfer.to,segments:r.segments}};
+      }
+      case 'transfer-dispatch': {
+        const r=dispatchTransfer(db,ctx,raw);
+        return {subject:r.id,result:r,audit:{roll:r.roll,to:r.to,state:r.state}};
+      }
+      case 'transfer-cancel': {
+        const r=cancelTransfer(db,ctx,raw);
+        return {subject:r.transfer.id,result:r,audit:{released:r.released,reason:r.reason}};
+      }
+      case 'transfer-receive': {
+        const r=receiveTransfer(db,ctx,raw);
+        return {subject:r.transfer.id,result:r,audit:{state:r.state,roll:r.transfer.roll,
+          received:r.received,refused:r.refused}};
       }
       case 'order-open': {
         const r=openOrder(db,ctx,raw);
@@ -186,7 +205,7 @@ export class Workbench {
         role(actor,'manager','cutter','inspector','fitter','desk');
         return interventionDesk(this.ledger,order.id,now);
       case 'cloth':
-        role(actor,'manager','cutter','inspector','stock');
+        role(actor,'manager','cutter','inspector','stock','desk');
         return clothExposure(this.ledger,order,now);
       case 'collection':
         role(actor,'manager','desk','cashier');
@@ -232,8 +251,12 @@ export class Workbench {
         const location=key(path[1],'门店');
         atLocation(actor,location);
         if (path[0]==='stock') {
-          role(actor,'stock','manager','cutter');
+          role(actor,'stock','manager','cutter','desk');
           return stockView(this.ledger,location,now);
+        }
+        if (path[0]==='transfers') {
+          role(actor,'stock','manager','desk','cutter');
+          return transfersView(this.ledger,location,now,query.get('roll')===null?undefined:key(query.get('roll'),'卷号'));
         }
         if (path[0]==='cloth-lots') {
           role(actor,'stock','manager','inspector');

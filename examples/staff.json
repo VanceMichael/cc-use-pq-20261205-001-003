@@ -48,5 +48,30 @@
     "id": "desk2",
     "role": "desk",
     "location": "west"
+  },
+  {
+    "id": "stock2",
+    "role": "stock",
+    "location": "west"
+  },
+  {
+    "id": "manager2",
+    "role": "manager",
+    "location": "west"
+  },
+  {
+    "id": "fit3",
+    "role": "fitter",
+    "location": "west"
+  },
+  {
+    "id": "cut3",
+    "role": "cutter",
+    "location": "west"
+  },
+  {
+    "id": "cash2",
+    "role": "cashier",
+    "location": "west"
   }
 ]

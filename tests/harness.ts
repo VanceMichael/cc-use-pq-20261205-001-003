@@ -176,3 +176,29 @@ export const fit=(id:string,slot:string,garment=1)=>({
 export const inspect=(id:string,ticket:string,garment=1)=>({
   id,order:'o1',garment,ticket,result:'pass',issues:[]
 });
+
+export const westRoll=(id:string,clothClass='silk',shade='green',length=16000,unitPrice=600)=>({
+  ...roll(id,clothClass,shade,length,unitPrice),location:'west'
+});
+export const westIntake=(id='w1',customer='w1',channel='counter')=>({
+  id,customer,channel,location:'west'
+});
+export const westProposal=(id='wq1',order='w1',profile='wm1',quantity=1)=>({
+  id,order,profile,quantity,pattern:'p1',expires:start+600,deadline:start+50000
+});
+export const transfer=(id:string,segments:Array<{start:number;end:number}>,expectedAt=start+300,
+  to='west')=>({id,roll:'s1',to,segments,expectedAt});
+export const received=(segments:Array<{start:number;end:number}>,evidence='sign-1')=>
+  segments.map(s=>({...s,state:'received',evidence}));
+
+export async function westShop(h:Harness) {
+  await h.command('manager1','pattern-add',pattern('p1',1,2));
+  await h.command('stock1','roll-add',roll('s1'));
+  await h.command('stock1','roll-add',roll('l1','lining','white'));
+  await h.command('stock2','roll-add',westRoll('w1roll','silk','green',6000,610));
+  await h.command('stock2','roll-add',westRoll('wl1','lining','white',4000,273));
+  await h.command('desk1','order-open',intake('o1','c1'));
+  await h.command('fit1','measure',measurements('m1','c1'));
+  await h.command('desk2','order-open',westIntake('w1','c2'));
+  await h.command('fit3','measure',measurements('wm1','c2'));
+}
